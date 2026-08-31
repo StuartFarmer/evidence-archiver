@@ -113,7 +113,7 @@ def remove_item(
 
     _rebuild_sha_index(cfg)
 
-    from .freeze import build_bag_record_from_disk
+    from .bagging import build_bag_record_from_disk
 
     records = [
         build_bag_record_from_disk(p)

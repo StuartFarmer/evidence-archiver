@@ -6,7 +6,6 @@ requires-python = ">=3.11"
 dependencies = ["pydantic>=2", "rich>=13"]
 
 [project.scripts]
-evidence = "evidence_archiver.cli:main"
 earch = "evidence_archiver.earch_cli:main"
 
 [dependency-groups]

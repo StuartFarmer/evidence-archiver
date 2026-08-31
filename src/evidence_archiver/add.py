@@ -10,12 +10,16 @@ from pathlib import Path
 from typing import Optional
 
 from . import __version__
-from .bagging import payload_oxum, seal_permissions, write_bag_tags
+from .bagging import (
+    build_bag_record_from_disk,
+    payload_oxum,
+    seal_permissions,
+    write_bag_tags,
+)
 from .capture import CaptureError
 from .capture_web import capture_url, default_slug
 from .capture_youtube import capture_youtube
 from .config import SOURCE_ORGANIZATION, iso_utc
-from .freeze import _tool_versions
 from .hashing import copy_and_hash, hash_file
 from .inventory import _make_entry, slugify, walk_tree
 from .ioutil import fsync_dir, write_new_text
@@ -30,6 +34,21 @@ _DATE_PREFIX_LEN = len("2026-01-01__")
 
 class DuplicateContentError(RuntimeError):
     pass
+
+
+def _tool_versions(cfg) -> dict[str, str]:
+    import platform as _platform
+    import subprocess
+
+    versions = {"evidence_archiver": __version__, "python": _platform.python_version()}
+    try:
+        out = subprocess.run(
+            [cfg.openssl, "version"], capture_output=True, text=True, timeout=10
+        )
+        versions["openssl"] = out.stdout.strip() or "unavailable"
+    except OSError:
+        versions["openssl"] = "unavailable"
+    return versions
 
 
 @dataclass
@@ -275,8 +294,6 @@ def add_item(
             "".join(canonical_json(e.model_dump(mode="json")) for e in inventory_entries),
         )
     _write_sentinels(cfg, dirname, entries)
-
-    from .freeze import build_bag_record_from_disk
 
     records = [
         build_bag_record_from_disk(p)

@@ -5,13 +5,14 @@ import shutil
 import bagit as loc_bagit
 import pytest
 
+from conftest import make_vault
+from evidence_archiver.add import add_item
 from evidence_archiver.bagging import (
     decode_manifest_path,
     encode_manifest_path,
     parse_manifest_text,
     parse_oxum,
 )
-from evidence_archiver.freeze import build_plans, run_freeze
 from evidence_archiver.hashing import hash_file
 
 
@@ -27,9 +28,7 @@ def test_ambiguous_literal_pct_sequences_rejected(cfg):
 
     bad = cfg.source / "Bad: Names (17)" / "literal-%0A-name.txt"
     bad.write_bytes(b"x")
-    import pytest as _pytest
-
-    with _pytest.raises(AmbiguousNameError):
+    with pytest.raises(AmbiguousNameError):
         walk_tree(cfg.source / "Bad: Names (17)")
     bad.unlink()
 
@@ -40,12 +39,14 @@ def test_parse_oxum():
         parse_oxum("nope")
 
 
-def test_our_bags_validate_under_loc_bagit(cfg, log):
-    plans = build_plans(cfg)
-    run_freeze(cfg, log, plans)
-    for plan in plans:
-        bag = loc_bagit.Bag(str(cfg.paths.bags / plan.bag_id))
-        bag.validate()  # raises on any digest/oxum/structure problem
+def test_our_items_validate_under_loc_bagit(cfg, tmp_path):
+    vcfg, vlog = make_vault(tmp_path)
+    for name in ("Alpha Docs", "Bad: Names (17)", "Dupes"):
+        add_item(vcfg, vlog, str(cfg.source / name))
+    items = sorted(p for p in vcfg.paths.bags.iterdir() if p.is_dir())
+    assert len(items) == 3
+    for item in items:
+        loc_bagit.Bag(str(item)).validate()  # raises on any digest/oxum/structure problem
 
 
 def test_loc_bagit_manifests_parse_with_our_reader(cfg, tmp_path):

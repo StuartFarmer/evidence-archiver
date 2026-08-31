@@ -198,6 +198,23 @@ def test_add_youtube_fake(vault, fake_ytdlp, monkeypatch):
     assert report.passed, render_report(report)
 
 
+def test_add_determinism_across_destinations(tmp_path, sources):
+    """Same source, same clock, two different vault locations → byte-identical items."""
+    import filecmp
+    from conftest import make_vault
+
+    cfg_a, log_a = make_vault(tmp_path, "vault-a")
+    cfg_b, log_b = make_vault(tmp_path, "vault-b")
+    add_item(cfg_a, log_a, str(sources), slug="originals")
+    add_item(cfg_b, log_b, str(sources), slug="originals")
+
+    item_a = cfg_a.paths.bags / "EVID-000001__originals"
+    item_b = cfg_b.paths.bags / "EVID-000001__originals"
+    for path_a in sorted(p for p in item_a.rglob("*") if p.is_file()):
+        rel = path_a.relative_to(item_a)
+        assert filecmp.cmp(path_a, item_b / rel, shallow=False), f"nondeterministic: {rel}"
+
+
 def test_tamper_detected(vault, sources):
     cfg, log = vault
     result = add_item(cfg, log, str(sources / "contract.pdf"))

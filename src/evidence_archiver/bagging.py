@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .hashing import hash_file
 from .ioutil import write_new_text
-from .models import JournalEntry, ProvenanceMetadata
+from .models import BagRecord, JournalEntry, ProvenanceMetadata
 
 BAGIT_TXT = "BagIt-Version: 1.0\nTag-File-Character-Encoding: UTF-8\n"
 TAG_FILES = (
@@ -112,6 +112,21 @@ def write_bag_tags(
         "tagmanifest_sha512": hash_file(bag_dir / "tagmanifest-sha512.txt").sha512,
         "metadata_sha256": tag_hashes["metadata.json"].sha256,
     }
+
+
+def build_bag_record_from_disk(bag_dir: Path) -> BagRecord:
+    """Reconstruct a sealed bag's manifest record by hashing its tag files."""
+    info = parse_bag_info((bag_dir / "bag-info.txt").read_text(encoding="utf-8"))
+    metadata = ProvenanceMetadata.model_validate_json((bag_dir / "metadata.json").read_bytes())
+    return BagRecord(
+        bag_id=bag_dir.name,
+        source_dirname=metadata.source_dirname,
+        bagging_date=info["Bagging-Date"],
+        payload_oxum=info["Payload-Oxum"],
+        tagmanifest_sha256=hash_file(bag_dir / "tagmanifest-sha256.txt").sha256,
+        tagmanifest_sha512=hash_file(bag_dir / "tagmanifest-sha512.txt").sha512,
+        metadata_sha256=hash_file(bag_dir / "metadata.json").sha256,
+    )
 
 
 def seal_permissions(bag_dir: Path) -> None:

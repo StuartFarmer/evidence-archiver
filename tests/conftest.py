@@ -70,13 +70,23 @@ def make_writable(root: Path) -> None:
             os.chmod(p, stat.S_IMODE(os.lstat(p).st_mode) | 0o600)
 
 
+def make_vault(tmp_path: Path, name: str = "vault"):
+    """A fresh earch vault with a fixed clock, plus its log."""
+    from evidence_archiver.log import CollectionLog
+    from evidence_archiver.vault import init_vault, make_run_config
+
+    root = init_vault(tmp_path / name, archive_id="EARCH-TEST")
+    config = make_run_config(root, clock=FIXED_CLOCK)
+    log = CollectionLog(config.paths.collection_log, config.actor, "test", config.clock)
+    return config, log
+
+
 @pytest.fixture
 def cfg(tmp_path):
     config = make_config(tmp_path)
     build_hazard_corpus(config.source)
     yield config
-    make_writable(config.archive_root)
-    make_writable(tmp_path / "archive2")
+    make_writable(tmp_path)
 
 
 @pytest.fixture
