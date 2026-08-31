@@ -1,0 +1,17 @@
+[project]
+name = "evidence-archiver"
+version = "1.0.0"
+description = "Iron-clad, reproducible evidence preservation: BagIt freeze, dual-hash manifests, RFC 3161 + OpenTimestamps"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2", "rich>=13"]
+
+[project.scripts]
+evidence = "evidence_archiver.cli:main"
+earch = "evidence_archiver.earch_cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "bagit>=1.9"]
+
+[build-system]
+requires = ["uv_build>=0.9.17,<0.10.0"]
+build-backend = "uv_build"
