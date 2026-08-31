@@ -125,7 +125,7 @@ def seal_permissions(bag_dir: Path) -> None:
 
 
 def unseal_permissions(bag_dir: Path) -> None:
-    """For tests and explicit teardown only — never called by archive commands."""
+    """For tests and explicit removal (`earch rm --purge`) only — never for edits."""
     os.chmod(bag_dir, 0o755)
     for dirpath, dirnames, filenames in os.walk(bag_dir):
         for name in dirnames:

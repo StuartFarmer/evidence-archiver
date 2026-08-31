@@ -42,6 +42,8 @@ def check_drift(cfg: RunConfig, hash_check: bool = False) -> list[CollectionDrif
     results: list[CollectionDrift] = []
     for inv_file in sorted(paths.logs_inventory.glob("*.jsonl")):
         bag_id = inv_file.stem
+        if not (paths.bags / bag_id).exists():
+            continue  # removed item: its inventory stays as audit history only
         drift = CollectionDrift(bag_id=bag_id, source_path="")
         results.append(drift)
 

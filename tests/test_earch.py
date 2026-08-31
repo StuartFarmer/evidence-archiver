@@ -211,6 +211,57 @@ def test_drift_on_original(vault, sources):
     assert drifted[result.dirname].modified == ["contract.pdf"]
 
 
+def test_rm_trashes_rechains_and_frees_dedupe(vault, sources):
+    from evidence_archiver.log import read_events
+    from evidence_archiver.remove import ItemNotFoundError, remove_item
+
+    cfg, log = vault
+    r1 = add_item(cfg, log, str(sources / "contract.pdf"))
+    r2 = add_item(cfg, log, str(sources / "sub" / "email.eml"))
+    assert r2.manifest_version == 2
+
+    result = remove_item(cfg, log, "EVID-000001", reason="added by mistake")
+    assert result.manifest_version == 3
+    assert not (cfg.paths.bags / r1.dirname).exists()
+    assert result.trashed_to and Path(result.trashed_to).is_dir()
+
+    manifest3, _ = load_manifest(cfg.archive_root, 3)
+    assert [b.bag_id for b in manifest3.bags] == [r2.dirname]
+    latest = verify_archive(cfg, deep=True, check_timestamps=False)
+    assert latest.passed, render_report(latest)
+    # Honest history: the old manifest version still names the removed item.
+    old = verify_archive(cfg, manifest_version=2, check_timestamps=False)
+    assert not old.passed
+
+    events = read_events(cfg.paths.collection_log)
+    removal = next(e for e in events if e.event == "item_removed")
+    assert removal.details["reason"] == "added by mistake"
+    assert removal.details["trashed_to"] == result.trashed_to
+
+    # Dedupe index rebuilt: the same content can be added again.
+    r3 = add_item(cfg, log, str(sources / "contract.pdf"))
+    assert r3.item_id == "EVID-000003"
+    assert r3.manifest_version == 4
+
+    with pytest.raises(ItemNotFoundError):
+        remove_item(cfg, log, "EVID-000099", reason="nope")
+
+
+def test_rm_purge_deletes_outright(vault, sources):
+    from evidence_archiver.remove import remove_item
+
+    cfg, log = vault
+    r1 = add_item(cfg, log, str(sources / "contract.pdf"))
+    result = remove_item(cfg, log, str(cfg.paths.bags / r1.dirname), reason="test purge", purge=True)
+    assert result.purged and result.trashed_to is None
+    assert not (cfg.paths.bags / r1.dirname).exists()
+    assert not (cfg.paths.earch_dir / "trash").exists() or not any(
+        (cfg.paths.earch_dir / "trash").iterdir()
+    )
+    with pytest.raises(ValueError):
+        remove_item(cfg, log, r1.dirname, reason="   ")
+
+
 def test_earch_cli_e2e(tmp_path, sources, monkeypatch, capsys):
     workdir = tmp_path / "cli-vault"
     workdir.mkdir()
@@ -219,6 +270,10 @@ def test_earch_cli_e2e(tmp_path, sources, monkeypatch, capsys):
         assert earch_main(["init", "--id", "EARCH-CLI"]) == 0
         assert earch_main(["add", str(sources / "contract.pdf")]) == 0
         assert earch_main(["add", str(sources / "contract.pdf")]) == 1  # duplicate refused
+        assert earch_main(["verify", "--deep"]) == 0
+        assert earch_main(["add", str(sources / "sub" / "email.eml")]) == 0
+        assert earch_main(["rm", "EVID-000002", "--reason", "cli test", "--yes"]) == 0
+        assert earch_main(["rm", "EVID-000002", "--reason", "gone", "--yes"]) == 1
         assert earch_main(["verify", "--deep"]) == 0
         assert earch_main(["list"]) == 0
         assert earch_main(["status"]) == 0

@@ -21,6 +21,9 @@ earch add https://site.com --crawl [--depth N]
                                # the crawl — browse the .warc.gz offline with
                                # replayweb.page (no evidence bytes are rewritten)
 earch add https://youtube.com/watch?v=…   # yt-dlp capture
+earch rm EVID-000003 --reason "added by mistake"   # or the item folder path
+                               # confirmation prompted; --purge deletes outright
+                               # (default moves to .earch/trash/, recoverable)
 earch list                     # what's in the vault
 earch verify --deep            # rehash everything; PASS/FAIL
 earch timestamp                # anchor the latest manifest (RFC 3161 + OTS)
@@ -40,6 +43,11 @@ Every `earch add`:
    instant; `earch timestamp` anchors the latest version whenever you choose;
 4. refuses content already in the vault (`--allow-duplicate` to override) and
    appends everything to the tamper-evident log.
+
+Removal is honest, never silent: `earch rm` requires a `--reason`, records the
+removal in the append-only log, and chains a new manifest version without the
+item — earlier (timestamped) manifest versions still truthfully record that the
+item existed. The dedupe index is rebuilt so the content can be re-added later.
 
 Freezes `Vault/Research/00 - Sources/` into an immutable, independently verifiable
 archive of BagIt (RFC 8493) bags — one per source collection — committed to by a

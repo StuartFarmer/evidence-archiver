@@ -19,6 +19,7 @@ from .log import CollectionLog, read_events
 from .manifest import find_versions, manifest_filename
 from .models import CaptureRecord, ProvenanceMetadata
 from .progress import make_progress
+from .remove import ItemNotFoundError, remove_item, resolve_item
 from .vault import NotAVaultError, find_vault, init_vault, make_run_config
 from .verify import render_report, verify_archive
 
@@ -96,6 +97,43 @@ def _cmd_add(args) -> int:
             print(f"  note: {result.duplicate_note}")
         print(f"  manifest -> v{result.manifest_version} ({result.manifest_sha256[:16]}…)")
         print("  anchor it with `earch timestamp` when you finish this session of adds")
+    return 0
+
+
+def _cmd_rm(args) -> int:
+    cfg = _vault_cfg(args)
+    try:
+        item_dir = resolve_item(cfg, args.item)
+    except ItemNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    action = "PERMANENTLY DELETE" if args.purge else "move to .earch/trash/"
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("error: refusing to remove without confirmation; pass --yes", file=sys.stderr)
+            return 1
+        answer = input(f"{action} {item_dir.name}? [y/N] ").strip().lower()
+        if answer not in ("y", "yes"):
+            print("aborted")
+            return 1
+
+    log = _make_log(cfg)
+    try:
+        result = remove_item(cfg, log, args.item, reason=args.reason, purge=args.purge)
+    except (ItemNotFoundError, ValueError, OSError) as exc:
+        print(f"remove failed: {exc}", file=sys.stderr)
+        return 1
+
+    if cfg.json_output:
+        print(json.dumps(result.__dict__, indent=2))
+    else:
+        print(f"removed {result.dirname}" + (" (purged)" if result.purged else ""))
+        if result.trashed_to:
+            print(f"  recoverable copy: {result.trashed_to}")
+        print(f"  manifest -> v{result.manifest_version} ({result.manifest_sha256[:16]}…)")
+        print("  the removal and reason are in the log; earlier manifest versions still")
+        print("  record that this item existed — that history is preserved by design")
     return 0
 
 
@@ -380,6 +418,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--depth", type=int, default=5, help="crawl link depth (default 5)")
 
+    p = sub.add_parser("rm", help="remove an item (logged with reason; new manifest version chained)")
+    p.add_argument("item", help="item dirname, bare EVID-NNNNNN id, or path to the item folder")
+    p.add_argument("--reason", required=True, help="why it is being removed (recorded in the log)")
+    p.add_argument("--purge", action="store_true",
+                   help="delete outright instead of moving to .earch/trash/")
+    p.add_argument("-y", "--yes", action="store_true", help="skip the confirmation prompt")
+
     p = sub.add_parser("verify", help="verify items, manifest chain, and timestamp proofs")
     p.add_argument("items", nargs="*", help="specific item dirnames (default: all)")
     p.add_argument("--deep", action="store_true", help="rehash every payload byte")
@@ -408,6 +453,7 @@ def main(argv: list[str] | None = None) -> int:
     handlers = {
         "init": _cmd_init,
         "add": _cmd_add,
+        "rm": _cmd_rm,
         "verify": _cmd_verify,
         "timestamp": _cmd_timestamp,
         "upgrade-timestamps": _cmd_upgrade,
