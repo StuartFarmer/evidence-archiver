@@ -15,7 +15,11 @@ Two CLIs share one engine:
 earch init                     # in the folder that becomes the vault
 earch add ./whatsapp-export/   # folder  → EVID-000001__whatsapp-export
 earch add ./contract.pdf       # file    → EVID-000002__contract
-earch add https://site.com/x   # web capture (+ Wayback submission)
+earch add https://site.com/x   # single page + its assets (+ Wayback submission)
+earch add https://site.com --crawl [--depth N]
+                               # recursive same-host mirror + WARC written during
+                               # the crawl — browse the .warc.gz offline with
+                               # replayweb.page (no evidence bytes are rewritten)
 earch add https://youtube.com/watch?v=…   # yt-dlp capture
 earch list                     # what's in the vault
 earch verify --deep            # rehash everything; PASS/FAIL

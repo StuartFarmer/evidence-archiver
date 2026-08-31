@@ -76,6 +76,8 @@ def _cmd_add(args) -> int:
                 allow_duplicate=args.allow_duplicate,
                 use_spn=not args.no_spn,
                 use_wget=use_wget,
+                crawl=args.crawl,
+                depth=args.depth,
                 on_chunk=on_chunk,
             )
     except DuplicateContentError as exc:
@@ -370,6 +372,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-spn", action="store_true", help="skip Wayback submission for captures")
     p.add_argument("--wget", action="store_true", help="force the wget requisites mirror")
     p.add_argument("--no-wget", action="store_true")
+    p.add_argument(
+        "--crawl",
+        action="store_true",
+        help="recursively mirror the whole site (same host) AND write a WARC — "
+        "browse the .warc.gz offline with replayweb.page",
+    )
+    p.add_argument("--depth", type=int, default=5, help="crawl link depth (default 5)")
 
     p = sub.add_parser("verify", help="verify items, manifest chain, and timestamp proofs")
     p.add_argument("items", nargs="*", help="specific item dirnames (default: all)")

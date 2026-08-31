@@ -134,6 +134,47 @@ def test_add_url_local_server(vault):
         server.shutdown()
 
 
+@pytest.mark.skipif(__import__("shutil").which("wget") is None, reason="wget not installed")
+def test_add_url_crawl_follows_links_and_writes_warc(vault):
+    cfg, log = vault
+    pages = {
+        "/": b'<html><a href="/page2.html">two</a><link rel="stylesheet" href="/style.css"></html>',
+        "/page2.html": b"<html>second page</html>",
+        "/style.css": b"body{}",
+    }
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = pages.get(self.path)
+            if body is None:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            ctype = "text/html" if self.path != "/style.css" else "text/css"
+            self.send_header("Content-Type", ctype)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        result = add_item(cfg, log, url, use_spn=False, crawl=True, depth=3)
+        data = cfg.paths.bags / result.dirname / "data"
+        mirrored = {p.name for p in (data / "wget").rglob("*") if p.is_file()}
+        assert "page2.html" in mirrored, mirrored
+        assert "style.css" in mirrored, mirrored
+        assert "crawl.warc.gz" in mirrored, mirrored
+        report = verify_archive(cfg, deep=True, check_timestamps=False)
+        assert report.passed, render_report(report)
+    finally:
+        server.shutdown()
+
+
 def test_add_youtube_fake(vault, fake_ytdlp, monkeypatch):
     cfg, log = vault
     monkeypatch.setattr(cyt, "_find_ytdlp", lambda: str(fake_ytdlp))

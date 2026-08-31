@@ -61,6 +61,8 @@ def capture_url(
     use_wget: Optional[bool] = None,
     use_spn: bool = True,
     notes: str = "",
+    crawl: bool = False,
+    depth: int = 5,
 ) -> tuple[str, CaptureRecord]:
     capture_id, item_dir = new_capture_dir(cfg, slug or default_slug(url))
     log.event("capture_started", kind="url", url=url, capture_id=capture_id)
@@ -93,29 +95,62 @@ def capture_url(
     commands: list[list[str]] = []
     tool_versions = {"evidence_archiver": __version__}
     wget_info: Optional[dict[str, Any]] = None
-    run_wget = use_wget if use_wget is not None else bool(
-        content_type and content_type.split(";")[0].strip() == "text/html"
+    run_wget = crawl or (
+        use_wget
+        if use_wget is not None
+        else bool(content_type and content_type.split(";")[0].strip() == "text/html")
     )
     if run_wget:
         wget_bin = cfg.wget if Path(cfg.wget).exists() else "wget"
         (item_dir / "wget").mkdir()
         # Never --convert-links: evidence must be as-received, not rewritten.
+        # A crawl also writes a WARC (raw request/response records) alongside the
+        # mirror tree — browse it offline with replayweb.page.
         argv = [
             wget_bin,
             "--page-requisites",
             "--no-parent",
+            "--user-agent",
+            USER_AGENT,
+            "--timeout",
+            "30",
+            "--tries",
+            "2",
             "--directory-prefix",
             "wget",
             "--output-file",
             "wget/wget.log",
-            final_url,
         ]
+        if crawl:
+            argv += [
+                "--recursive",
+                "--level",
+                str(depth),
+                "-e",
+                "robots=off",
+                "--wait",
+                "0.5",
+                "--random-wait",
+                "--warc-file",
+                "wget/crawl",
+                "--warc-cdx",
+                "on",
+            ]
+        argv.append(final_url)
         try:
-            proc = subprocess.run(argv, cwd=item_dir, capture_output=True, text=True, timeout=600)
-            wget_info = {"enabled": True, "exit_status": proc.returncode}
+            proc = subprocess.run(
+                argv, cwd=item_dir, capture_output=True, text=True,
+                timeout=7200 if crawl else 600,
+            )
+            wget_info = {
+                "enabled": True,
+                "mode": "crawl" if crawl else "page-requisites",
+                "depth": depth if crawl else None,
+                "exit_status": proc.returncode,
+            }
             tool_versions["wget"] = _wget_version(wget_bin)
             commands.append(argv)
-        except OSError as exc:
+        except (OSError, subprocess.TimeoutExpired) as exc:
             wget_info = {"enabled": True, "exit_status": None, "error": str(exc)}
 
     wayback: dict[str, Any] = {}

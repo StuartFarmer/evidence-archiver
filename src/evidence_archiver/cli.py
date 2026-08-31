@@ -378,6 +378,8 @@ def _cmd_capture_url(cfg: RunConfig, args) -> int:
             use_wget=use_wget,
             use_spn=not args.no_spn,
             notes=args.notes,
+            crawl=args.crawl,
+            depth=args.depth,
         )
     except CaptureError as exc:
         print(f"capture failed: {exc}", file=sys.stderr)
@@ -535,6 +537,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--wget", action="store_true", help="force the wget requisites mirror")
     p.add_argument("--no-wget", action="store_true")
     p.add_argument("--no-spn", action="store_true", help="skip Wayback submission")
+    p.add_argument("--crawl", action="store_true", help="recursive same-host mirror + WARC")
+    p.add_argument("--depth", type=int, default=5)
     p.add_argument("--notes", default="")
 
     p = cap_sub.add_parser("youtube", help="capture a video via yt-dlp")

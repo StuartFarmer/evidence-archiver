@@ -110,6 +110,8 @@ def add_item(
     allow_duplicate: bool = False,
     use_spn: bool = True,
     use_wget: Optional[bool] = None,
+    crawl: bool = False,
+    depth: int = 5,
     on_chunk=None,
 ) -> AddResult:
     paths = cfg.paths
@@ -127,7 +129,8 @@ def add_item(
     if kind in ("url", "youtube"):
         if kind == "url":
             capture_id, _record = capture_url(
-                cfg, log, target, slug=slug, use_wget=use_wget, use_spn=use_spn, notes=notes
+                cfg, log, target, slug=slug, use_wget=use_wget, use_spn=use_spn,
+                notes=notes, crawl=crawl, depth=depth,
             )
         else:
             capture_id, _record = capture_youtube(
@@ -136,7 +139,7 @@ def add_item(
         capture_dir = cfg.inbox / capture_id
         if slug is None:
             slug = capture_id[_DATE_PREFIX_LEN:] or "capture"
-        description = f"Captured {kind}: {target}"
+        description = f"Captured {kind}{' (site crawl)' if crawl and kind == 'url' else ''}: {target}"
         sender = target
         source_dirname = slug
     else:
