@@ -99,9 +99,11 @@ def test_manifest_tamper_fails(cfg, log):
 
 
 def test_supersedes_chain_tamper_fails(cfg, log):
+    from evidence_archiver.manifest import manifest_path
+
     run_freeze(cfg, log, build_plans(cfg))
     run_freeze(cfg, log, build_plans(cfg))  # writes v2 superseding v1
-    v1 = cfg.archive_root / "MASTER-MANIFEST.v1.json"
+    v1 = manifest_path(cfg.archive_root, 1)  # now archived under manifests/
     v1.write_bytes(v1.read_bytes() + b" ")
     report = verify_archive(cfg, check_timestamps=False)  # verifies latest (v2)
     assert not report.chain_ok

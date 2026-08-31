@@ -29,7 +29,7 @@ from .hashing import IntegrityError
 from .inventory import SymlinkFoundError
 from .ioutil import write_new_text
 from .log import CollectionLog, read_events
-from .manifest import find_versions, manifest_filename
+from .manifest import find_versions, manifest_filename, manifest_path, resolve_manifest_file
 from .models import canonical_json
 from .preflight import hard_failures, render_checks, run_preflight
 from .progress import make_progress
@@ -199,7 +199,7 @@ def _cmd_timestamp(cfg: RunConfig, args) -> int:
         print("error: no master manifest to timestamp (run `evidence freeze` first)", file=sys.stderr)
         return 1
     version = versions[-1]
-    manifest_path = cfg.archive_root / manifest_filename(version)
+    manifest_file = manifest_path(cfg.archive_root, version)
     do_rfc = args.rfc3161 or not args.ots
     do_ots = args.ots or not args.rfc3161
 
@@ -214,7 +214,7 @@ def _cmd_timestamp(cfg: RunConfig, args) -> int:
         attempted = 0
         for tsa in TSA_SERVICES:
             try:
-                outcome = timestamp_rfc3161.request_timestamp(cfg, manifest_path, version, tsa)
+                outcome = timestamp_rfc3161.request_timestamp(cfg, manifest_file, version, tsa)
             except timestamp_rfc3161.AlreadyTimestampedError as exc:
                 print(f"rfc3161 [{tsa.tsa_id}]: {exc}")
                 continue
@@ -240,7 +240,7 @@ def _cmd_timestamp(cfg: RunConfig, args) -> int:
 
     if do_ots:
         try:
-            target = timestamp_ots.stamp(manifest_path, cfg.paths.ts_ots)
+            target = timestamp_ots.stamp(manifest_file, cfg.paths.ts_ots)
             log.event("timestamp_ots_stamped", ots_file=target.name, manifest_version=version)
             print(f"ots stamped -> {target.name} (PENDING; run `evidence upgrade-timestamps` "
                   f"in a day or so)")
@@ -262,11 +262,11 @@ def _cmd_upgrade_timestamps(cfg: RunConfig, args) -> int:
     log = _make_log(cfg, run_id)
     rc = 0
     for ots_file in files:
-        manifest_path = cfg.archive_root / ots_file.name[: -len(".ots")]
-        if not manifest_path.exists():
+        manifest_file = resolve_manifest_file(cfg.archive_root, ots_file.name[: -len(".ots")])
+        if manifest_file is None:
             print(f"{ots_file.name}: matching manifest missing; skipping")
             continue
-        status, detail = timestamp_ots.upgrade(manifest_path, ots_file)
+        status, detail = timestamp_ots.upgrade(manifest_file, ots_file)
         print(f"{ots_file.name}: {status} — {detail}")
         if status == "confirmed":
             log.event("timestamp_ots_upgraded", ots_file=ots_file.name, detail=detail)
@@ -328,7 +328,7 @@ def _cmd_status(cfg: RunConfig, args) -> int:
         ots_file = paths.ts_ots / f"{manifest_filename(version)}.ots"
         if ots_file.exists():
             status, detail = timestamp_ots.verify(
-                cfg.archive_root / manifest_filename(version), ots_file
+                manifest_path(cfg.archive_root, version), ots_file
             )
             print(f"OpenTimestamps: {status.upper()} — {detail}")
         else:

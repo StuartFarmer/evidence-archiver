@@ -89,6 +89,8 @@ def test_capture_youtube_with_fake_ytdlp(cfg, log, fake_ytdlp, monkeypatch):
 
 
 def test_roll_in_creates_versioned_manifest_chain(cfg, log, http_url):
+    from evidence_archiver.manifest import manifest_path
+
     run_freeze(cfg, log, build_plans(cfg))
     v1_bytes = (cfg.archive_root / "MASTER-MANIFEST.v1.json").read_bytes()
 
@@ -107,7 +109,10 @@ def test_roll_in_creates_versioned_manifest_chain(cfg, log, http_url):
 
     manifest2, _ = load_manifest(cfg.archive_root, 2)
     assert manifest2.supersedes.file == "MASTER-MANIFEST.v1.json"
-    assert (cfg.archive_root / "MASTER-MANIFEST.v1.json").read_bytes() == v1_bytes
+    # v1 was tucked into manifests/ untouched; only the latest stays at root.
+    assert manifest_path(cfg.archive_root, 1).read_bytes() == v1_bytes
+    assert manifest_path(cfg.archive_root, 1).parent.name == "manifests"
+    assert not (cfg.archive_root / "MASTER-MANIFEST.v1.json").exists()
 
     report = verify_archive(cfg, deep=True, check_timestamps=False)
     assert report.passed, render_report(report)

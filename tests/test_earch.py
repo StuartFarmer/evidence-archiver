@@ -77,6 +77,17 @@ def test_add_file_seals_and_versions(vault, sources):
     assert manifest.supersedes.file == "MASTER-MANIFEST.v1.json"
     assert [b.bag_id for b in manifest.bags] == [result.dirname, result2.dirname]
 
+    # Root stays tidy: only the latest manifest pair remains there.
+    root_manifests = sorted(p.name for p in cfg.archive_root.glob("MASTER-MANIFEST*"))
+    assert root_manifests == ["MASTER-MANIFEST.v2.json", "MASTER-MANIFEST.v2.sha256"]
+    assert sorted(p.name for p in (cfg.archive_root / "manifests").iterdir()) == [
+        "MASTER-MANIFEST.v1.json",
+        "MASTER-MANIFEST.v1.sha256",
+    ]
+    # Historical versions remain verifiable from their archived location.
+    old = verify_archive(cfg, manifest_version=1, check_timestamps=False)
+    assert old.passed, render_report(old)
+
     report = verify_archive(cfg, deep=True, check_timestamps=False)
     assert report.passed, render_report(report)
 

@@ -42,8 +42,12 @@ SHA-256, and `earch timestamp` anchors the latest manifest with RFC 3161
 Layout
 ------
 - items/EVID-NNNNNN__<slug>/      one BagIt bag per evidence item
-- MASTER-MANIFEST.vN.json         commits to every item (via tagmanifest hashes)
+- MASTER-MANIFEST.vN.json         the LATEST manifest; commits to every item
+                                  (via tagmanifest hashes)
 - MASTER-MANIFEST.vN.sha256       SHA-256 of that manifest file
+- manifests/                      all superseded manifest versions (moved here
+                                  byte-for-byte unchanged; the supersedes chain
+                                  still walks them)
 - timestamps/                     RFC 3161 tokens, OpenTimestamps proofs,
                                   pinned TSA certificate chains
 - logs/                           append-only event log, per-file journals,

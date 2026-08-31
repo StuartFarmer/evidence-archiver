@@ -48,7 +48,8 @@ previous version by its SHA-256.
 Layout
 ------
 - bags/<id>/                one BagIt 1.0 (RFC 8493) bag per source collection
-- MASTER-MANIFEST.vN.json   commits to every bag (via tagmanifest hashes)
+- MASTER-MANIFEST.vN.json   the LATEST manifest; commits to every bag
+                            (superseded versions live in manifests/, unchanged)
 - MASTER-MANIFEST.vN.sha256 SHA-256 of that manifest file
 - timestamps/rfc3161/       RFC 3161 timestamp queries (.tsq) and tokens (.tsr)
 - timestamps/ots/           OpenTimestamps proofs (Bitcoin-anchored)

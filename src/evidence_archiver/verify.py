@@ -10,7 +10,14 @@ from typing import Optional
 from .bagging import BAGIT_TXT, parse_bag_info, parse_manifest_text, parse_oxum, walk_payload
 from .config import RunConfig
 from .hashing import hash_file
-from .manifest import find_versions, load_manifest, manifest_filename, sha_filename
+from .manifest import (
+    find_versions,
+    load_manifest,
+    manifest_filename,
+    manifest_path,
+    resolve_manifest_file,
+    sha_path,
+)
 from .models import BagRecord, MasterManifest
 from . import timestamp_ots, timestamp_rfc3161
 
@@ -82,8 +89,8 @@ def _verify_manifest_chain(root: Path, manifest: MasterManifest, report: VerifyR
     seen = {manifest.version}
     while current.supersedes is not None:
         ref = current.supersedes
-        prev_path = root / ref.file
-        if not prev_path.exists():
+        prev_path = resolve_manifest_file(root, ref.file)
+        if prev_path is None:
             report.problems.append(f"chain: superseded manifest missing: {ref.file}")
             report.chain_ok = False
             return
@@ -193,7 +200,7 @@ def verify_bag(
 
 def _verify_timestamps(cfg: RunConfig, version: int, report: VerifyReport) -> None:
     root = cfg.archive_root
-    manifest_path = root / manifest_filename(version)
+    manifest_file = manifest_path(root, version)
     paths = cfg.paths
     stem = f"master-manifest.v{version}"
 
@@ -207,7 +214,7 @@ def _verify_timestamps(cfg: RunConfig, version: int, report: VerifyReport) -> No
                 TimestampVerifyResult("rfc3161", tsa_id, False, f"missing CA chain {chain}")
             )
             continue
-        ok, detail = timestamp_rfc3161.verify_token(cfg.openssl, manifest_path, tsr, chain)
+        ok, detail = timestamp_rfc3161.verify_token(cfg.openssl, manifest_file, tsr, chain)
         report.timestamps.append(TimestampVerifyResult("rfc3161", tsa_id, ok, detail))
     if not found_rfc:
         report.timestamps.append(
@@ -220,7 +227,7 @@ def _verify_timestamps(cfg: RunConfig, version: int, report: VerifyReport) -> No
             TimestampVerifyResult("ots", "-", None, "no OpenTimestamps proof yet (run the timestamp command)")
         )
     else:
-        status, detail = timestamp_ots.verify(manifest_path, ots_file)
+        status, detail = timestamp_ots.verify(manifest_file, ots_file)
         ok: Optional[bool] = {"confirmed": True, "pending": None, "unavailable": None}.get(
             status, False
         )
@@ -252,7 +259,7 @@ def verify_archive(
     )
 
     actual_sha = hashlib.sha256(raw).hexdigest()
-    sha_file = root / sha_filename(version)
+    sha_file = sha_path(root, version)
     if sha_file.exists():
         recorded = sha_file.read_text("utf-8").split()[0]
         report.manifest_ok = recorded == actual_sha
