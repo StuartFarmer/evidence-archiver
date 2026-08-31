@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from typing import Any, Optional
+import time
+from typing import Any, Callable, Optional
 
 from . import __version__, spn
 from .capture import (
@@ -33,6 +34,37 @@ def _ytdlp_version(ytdlp: str) -> str:
     return proc.stdout.strip() or "unknown"
 
 
+def _stream_download(
+    argv: list[str],
+    cwd,
+    timeout_s: int,
+    report: Callable[[str], None],
+) -> tuple[Optional[int], list[str]]:
+    """Run yt-dlp streaming its progress to the live status; returns (rc, all lines)."""
+    start = time.monotonic()
+    lines: list[str] = []
+    proc = subprocess.Popen(
+        argv,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    )
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        stripped = line.rstrip()
+        lines.append(stripped)
+        if stripped.startswith(("[download]", "[info]", "[Merger]", "[youtube]")):
+            report(stripped[:120])
+        if time.monotonic() - start > timeout_s:
+            proc.kill()
+            proc.wait()
+            lines.append(f"[evidence-archiver] killed after {timeout_s}s timeout")
+            return None, lines
+    return proc.wait(), lines
+
+
 def capture_youtube(
     cfg: RunConfig,
     log: CollectionLog,
@@ -40,10 +72,13 @@ def capture_youtube(
     slug: Optional[str] = None,
     use_spn: bool = True,
     notes: str = "",
+    reporter: Optional[Callable[[str], None]] = None,
 ) -> tuple[str, CaptureRecord]:
+    report = reporter or (lambda _msg: None)
     ytdlp = _find_ytdlp()
     requested_at = iso_utc(cfg.clock())
 
+    report(f"probing video metadata: {url}")
     probe_argv = [ytdlp, "--dump-single-json", "--no-download", "--no-warnings", "--no-playlist", url]
     probe = subprocess.run(probe_argv, capture_output=True, text=True, timeout=300)
     if probe.returncode != 0:
@@ -57,8 +92,10 @@ def capture_youtube(
     capture_id, item_dir = new_capture_dir(cfg, slug or slugify(title)[:60])
     log.event("capture_started", kind="youtube", url=url, capture_id=capture_id)
 
+    report(f"downloading: {title}")
     download_argv = [
         ytdlp,
+        "--newline",
         "--no-playlist",
         "--no-overwrites",
         "--write-info-json",
@@ -81,16 +118,12 @@ def capture_youtube(
         "%(title)s [%(id)s].%(ext)s",
         url,
     ]
-    proc = subprocess.run(
-        download_argv, cwd=item_dir, capture_output=True, text=True, timeout=3600
-    )
-    if proc.returncode != 0:
-        errors = [l for l in proc.stderr.splitlines() if "ERROR" in l] or (
-            proc.stderr.strip().splitlines()[-3:]
-        )
+    returncode, output_lines = _stream_download(download_argv, item_dir, 3600, report)
+    if returncode != 0:
+        errors = [l for l in output_lines if "ERROR" in l] or output_lines[-3:]
         detail = " | ".join(errors)[:1000]
         log.event("capture_failed", capture_id=capture_id, error=detail)
-        raise CaptureError(f"yt-dlp download failed (exit {proc.returncode}): {detail}")
+        raise CaptureError(f"yt-dlp download failed (exit {returncode}): {detail}")
 
     video: dict[str, Any] = {
         "video_id": info.get("id"),
@@ -104,6 +137,7 @@ def capture_youtube(
 
     wayback: dict[str, Any] = {}
     if use_spn:
+        report("submitting watch URL to Internet Archive Save Page Now…")
         keys = load_env_keys(cfg.env_file)
         access, secret = keys.get("IA_ACCESS_KEY"), keys.get("IA_SECRET_KEY")
         submitted_at = iso_utc(cfg.clock())
@@ -119,6 +153,7 @@ def capture_youtube(
         if job_id:
             log.event("spn_submitted", url=url, job_id=job_id, capture_id=capture_id)
 
+    report("hashing captured files (SHA-256 + SHA-512)…")
     files = hash_capture_files(item_dir, cfg.chunk_size)
     record = CaptureRecord(
         capture_id=capture_id,

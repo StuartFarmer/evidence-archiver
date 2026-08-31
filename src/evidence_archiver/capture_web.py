@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import subprocess
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from . import __version__, spn
 from .capture import (
@@ -53,6 +55,52 @@ def _wget_version(wget: str) -> str:
         return "unavailable"
 
 
+# wget --no-verbose per-file line: ... URL:https://… [bytes(/total)] -> "dest" [n]
+_WGET_NV_RE = re.compile(r'URL:\S+ \[(\d+)(?:/\d+)?\] -> "([^"]+)"')
+
+
+def _stream_wget(
+    argv: list[str],
+    cwd: Path,
+    log_path: Path,
+    timeout_s: int,
+    report: Callable[[str], None],
+) -> tuple[Optional[int], int, int]:
+    """Run wget, mirroring its output to the evidence log AND a live status line.
+
+    Returns (returncode or None on timeout-kill, files_fetched, bytes_fetched).
+    """
+    start = time.monotonic()
+    files = total = 0
+    with open(log_path, "w", encoding="utf-8", errors="replace") as logf:
+        proc = subprocess.Popen(
+            argv,
+            cwd=cwd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+        )
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            logf.write(line)
+            m = _WGET_NV_RE.search(line)
+            if m:
+                files += 1
+                total += int(m.group(1))
+                dest = m.group(2)
+                if dest.startswith("wget/"):
+                    dest = dest[len("wget/"):]
+                report(f"archiving: {files} files, {total / 1e6:.1f} MB — {dest}")
+            if time.monotonic() - start > timeout_s:
+                proc.kill()
+                logf.write(f"\n[evidence-archiver] killed after {timeout_s}s timeout\n")
+                proc.wait()
+                return None, files, total
+        rc = proc.wait()
+    return rc, files, total
+
+
 def capture_url(
     cfg: RunConfig,
     log: CollectionLog,
@@ -63,11 +111,14 @@ def capture_url(
     notes: str = "",
     crawl: bool = False,
     depth: int = 5,
+    reporter: Optional[Callable[[str], None]] = None,
 ) -> tuple[str, CaptureRecord]:
+    report = reporter or (lambda _msg: None)
     capture_id, item_dir = new_capture_dir(cfg, slug or default_slug(url))
     log.event("capture_started", kind="url", url=url, capture_id=capture_id)
     requested_at = iso_utc(cfg.clock())
 
+    report(f"fetching {url}")
     try:
         handler = _RecordingRedirectHandler()
         opener = urllib.request.build_opener(handler)
@@ -110,6 +161,7 @@ def capture_url(
             wget_bin,
             "--page-requisites",
             "--no-parent",
+            "--no-verbose",
             "--user-agent",
             USER_AGENT,
             "--timeout",
@@ -118,8 +170,6 @@ def capture_url(
             "2",
             "--directory-prefix",
             "wget",
-            "--output-file",
-            "wget/wget.log",
         ]
         if crawl:
             argv += [
@@ -137,24 +187,33 @@ def capture_url(
                 "on",
             ]
         argv.append(final_url)
+        report("starting site crawl…" if crawl else "fetching page requisites…")
         try:
-            proc = subprocess.run(
-                argv, cwd=item_dir, capture_output=True, text=True,
-                timeout=7200 if crawl else 600,
+            rc, wget_files, wget_bytes = _stream_wget(
+                argv,
+                item_dir,
+                item_dir / "wget" / "wget.log",
+                timeout_s=7200 if crawl else 600,
+                report=report,
             )
             wget_info = {
                 "enabled": True,
                 "mode": "crawl" if crawl else "page-requisites",
                 "depth": depth if crawl else None,
-                "exit_status": proc.returncode,
+                "exit_status": rc,
+                "files_fetched": wget_files,
+                "bytes_fetched": wget_bytes,
             }
+            if rc is None:
+                wget_info["error"] = "killed on timeout"
             tool_versions["wget"] = _wget_version(wget_bin)
             commands.append(argv)
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except OSError as exc:
             wget_info = {"enabled": True, "exit_status": None, "error": str(exc)}
 
     wayback: dict[str, Any] = {}
     if use_spn:
+        report("submitting to Internet Archive Save Page Now…")
         keys = load_env_keys(cfg.env_file)
         access, secret = keys.get("IA_ACCESS_KEY"), keys.get("IA_SECRET_KEY")
         submitted_at = iso_utc(cfg.clock())
@@ -171,6 +230,7 @@ def capture_url(
         if job_id:
             log.event("spn_submitted", url=url, job_id=job_id, capture_id=capture_id)
 
+    report("hashing captured files (SHA-256 + SHA-512)…")
     files = hash_capture_files(item_dir, cfg.chunk_size)
     record = CaptureRecord(
         capture_id=capture_id,

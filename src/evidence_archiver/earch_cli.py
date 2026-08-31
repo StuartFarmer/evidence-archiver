@@ -18,7 +18,7 @@ from .inventory import SymlinkFoundError
 from .log import CollectionLog, read_events
 from .manifest import find_versions, manifest_filename
 from .models import CaptureRecord, ProvenanceMetadata
-from .progress import make_progress
+from .progress import NullProgress, NullReporter, make_progress, make_reporter
 from .remove import ItemNotFoundError, remove_item, resolve_item
 from .vault import NotAVaultError, find_vault, init_vault, make_run_config
 from .verify import render_report, verify_archive
@@ -52,11 +52,15 @@ def _cmd_add(args) -> int:
         if getattr(args, flag):
             kind = flag
     use_wget = True if args.wget else (False if args.no_wget else None)
+    is_capture = kind in ("url", "youtube") or args.target.startswith(("http://", "https://"))
+    # rich allows one live display: captures get a status line, disk adds a byte bar.
+    progress_cm = NullProgress() if is_capture else make_progress(cfg.json_output)
+    reporter_cm = make_reporter(cfg.json_output) if is_capture else NullReporter()
     try:
-        with make_progress(cfg.json_output) as progress:
+        with progress_cm as progress, reporter_cm as live:
+            reporter = None if isinstance(live, NullReporter) else live.update
             on_chunk = None
-            if kind not in ("url", "youtube") and infer_kind(args.target) in ("file", "folder"):
-                on_chunk_factory = progress.bag_task
+            if not is_capture and infer_kind(args.target) in ("file", "folder"):
                 try:
                     src = Path(args.target).expanduser()
                     total = (
@@ -64,7 +68,7 @@ def _cmd_add(args) -> int:
                         if src.is_file()
                         else sum(f.stat().st_size for f in src.rglob("*") if f.is_file())
                     )
-                    on_chunk = on_chunk_factory(src.name, total)
+                    on_chunk = progress.bag_task(src.name, total)
                 except OSError:
                     on_chunk = None
             result = add_item(
@@ -77,9 +81,10 @@ def _cmd_add(args) -> int:
                 allow_duplicate=args.allow_duplicate,
                 use_spn=not args.no_spn,
                 use_wget=use_wget,
-                crawl=args.crawl,
+                crawl=not args.page_only,
                 depth=args.depth,
                 on_chunk=on_chunk,
+                reporter=reporter,
             )
     except DuplicateContentError as exc:
         print(f"refused: {exc}", file=sys.stderr)
@@ -93,6 +98,11 @@ def _cmd_add(args) -> int:
     else:
         print(f"added {result.dirname}")
         print(f"  {result.file_count} file(s), {result.byte_count:,} bytes, kind={result.kind}")
+        if result.kind == "url":
+            mode = "single page + assets" if args.page_only else (
+                f"site crawl (depth {args.depth}) + WARC — offline-viewable via replayweb.page"
+            )
+            print(f"  mode: {mode}")
         if result.duplicate_note:
             print(f"  note: {result.duplicate_note}")
         print(f"  manifest -> v{result.manifest_version} ({result.manifest_sha256[:16]}…)")
@@ -411,11 +421,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--wget", action="store_true", help="force the wget requisites mirror")
     p.add_argument("--no-wget", action="store_true")
     p.add_argument(
-        "--crawl",
+        "--page-only",
         action="store_true",
-        help="recursively mirror the whole site (same host) AND write a WARC — "
-        "browse the .warc.gz offline with replayweb.page",
+        help="for URLs: capture just the one page + its assets "
+        "(default is a full same-host crawl with a WARC)",
     )
+    p.add_argument("--crawl", action="store_true", help=argparse.SUPPRESS)  # default; kept for compat
     p.add_argument("--depth", type=int, default=5, help="crawl link depth (default 5)")
 
     p = sub.add_parser("rm", help="remove an item (logged with reason; new manifest version chained)")

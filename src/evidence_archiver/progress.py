@@ -56,3 +56,39 @@ def make_progress(json_output: bool):
     if json_output or not sys.stderr.isatty():
         return NullProgress()
     return RichProgress()
+
+
+class NullReporter:
+    def update(self, message: str) -> None:
+        pass
+
+    def __enter__(self) -> "NullReporter":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        pass
+
+
+class RichReporter:
+    """A single live status line: what the capture is doing right now."""
+
+    def __init__(self) -> None:
+        from rich.console import Console
+
+        self._status = Console(stderr=True).status("starting…")
+
+    def update(self, message: str) -> None:
+        self._status.update(message)
+
+    def __enter__(self) -> "RichReporter":
+        self._status.__enter__()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._status.__exit__(*exc)
+
+
+def make_reporter(json_output: bool):
+    if json_output or not sys.stderr.isatty():
+        return NullReporter()
+    return RichReporter()

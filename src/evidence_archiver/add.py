@@ -113,6 +113,7 @@ def add_item(
     crawl: bool = False,
     depth: int = 5,
     on_chunk=None,
+    reporter=None,
 ) -> AddResult:
     paths = cfg.paths
     paths.ensure()
@@ -130,11 +131,12 @@ def add_item(
         if kind == "url":
             capture_id, _record = capture_url(
                 cfg, log, target, slug=slug, use_wget=use_wget, use_spn=use_spn,
-                notes=notes, crawl=crawl, depth=depth,
+                notes=notes, crawl=crawl, depth=depth, reporter=reporter,
             )
         else:
             capture_id, _record = capture_youtube(
-                cfg, log, target, slug=slug, use_spn=use_spn, notes=notes
+                cfg, log, target, slug=slug, use_spn=use_spn, notes=notes,
+                reporter=reporter,
             )
         capture_dir = cfg.inbox / capture_id
         if slug is None:
@@ -227,6 +229,8 @@ def add_item(
             journal_entry(inv.relpath, result, inv.mtime_utc)
         inventory_entries = []
 
+    if reporter:
+        reporter(f"sealing {item_id} and chaining the manifest…")
     entries.sort(key=lambda e: os.fsencode(e.relpath))
     if excluded:
         log.event("exclusions_recorded", bag_id=dirname, rule="basename == .DS_Store", paths=excluded)
